@@ -381,6 +381,8 @@ fn default_staging_dir() -> PathBuf {
 mod tests {
     use localnar_domain::{ModelRepository, ModelRepositoryId, ModelRevision};
 
+    use super::*;
+
     #[test]
     fn download_part_names_uses_the_remote_file_part_list() {
         let repository = ModelRepository::new(
