@@ -15,9 +15,7 @@ use localnar_application::{
     errors::ModelDownloadError,
     ports::outbound::{DownloadProgress, DownloadProgressPort, ModelDownloaderPort},
 };
-use localnar_domain::{
-    ByteLength, ModelArtifact, ModelFileName, MultiPartShard, RemoteModelFile, Settings,
-};
+use localnar_domain::{ByteLength, ModelArtifact, ModelFileName, RemoteModelFile, Settings};
 use tokio::sync::mpsc;
 
 use super::settings::HuggingFaceSettings;
@@ -151,6 +149,10 @@ impl HfProgress for ProgressBridge {
     }
 }
 
+fn download_part_names(remote: &RemoteModelFile) -> &[ModelFileName] {
+    remote.parts()
+}
+
 impl HubDownloadTransport for HfHubTokioTransport {
     async fn download_file(
         &self,
@@ -159,10 +161,9 @@ impl HubDownloadTransport for HfHubTokioTransport {
     ) -> Result<ModelArtifact, ModelDownloadError> {
         self.ensure_staging_dir(remote).await?;
 
-        let part_names = MultiPartShard
-            .all_parts(remote.file())
-            .unwrap_or_else(|| vec![remote.file().clone()]);
-        let mut downloaded = self.download_parts(remote, &part_names, progress).await?;
+        let mut downloaded = self
+            .download_parts(remote, download_part_names(remote), progress)
+            .await?;
         let total_size = downloaded.iter().map(|(_, size)| size.bytes()).sum();
         let (primary, _) = downloaded.remove(0);
         let companions = downloaded.into_iter().map(|(path, _)| path).collect();
@@ -375,4 +376,23 @@ fn default_staging_dir() -> PathBuf {
         .join(".cache")
         .join("localnar")
         .join("staging")
+}
+#[cfg(test)]
+mod tests {
+    use localnar_domain::{ModelRepository, ModelRepositoryId, ModelRevision};
+
+    #[test]
+    fn download_part_names_uses_the_remote_file_part_list() {
+        let repository = ModelRepository::new(
+            ModelRepositoryId::parse("test-org/test-model").expect("valid id"),
+            ModelRevision::new("main").expect("valid revision"),
+        );
+        let first = ModelFileName::new("model-1-of-2.gguf").expect("valid first part");
+        let second = ModelFileName::new("model-02-of-2.gguf").expect("valid second part");
+        let remote = RemoteModelFile::new(repository, first.clone(), ByteLength::new(10), None)
+            .with_parts(vec![first.clone(), second.clone()])
+            .expect("parts must begin with the selected file");
+
+        assert_eq!(download_part_names(&remote), &[first, second]);
+    }
 }
