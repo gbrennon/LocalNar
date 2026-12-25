@@ -43,6 +43,35 @@ impl MultiPartShard {
             .collect()
     }
 
+    /// Returns the complete ordered shard set from the repository's actual
+    /// filenames, or nothing when a declared ordinal is absent.
+    pub fn actual_parts(
+        &self,
+        candidate: &ModelFileName,
+        available: &[ModelFileName],
+    ) -> Option<Vec<ModelFileName>> {
+        let candidate_shard = Self::parse(candidate.as_str())?;
+        let mut parts = available
+            .iter()
+            .filter_map(|file| {
+                let shard = Self::parse(file.as_str())?;
+                (shard.prefix == candidate_shard.prefix
+                    && shard.suffix == candidate_shard.suffix
+                    && shard.total == candidate_shard.total
+                    && shard.index <= candidate_shard.total)
+                    .then_some((shard.index, file.clone()))
+            })
+            .collect::<Vec<(u32, ModelFileName)>>();
+        parts.sort_by_key(|(index, _)| *index);
+
+        let complete = parts.len() == candidate_shard.total as usize
+            && parts
+                .iter()
+                .enumerate()
+                .all(|(position, (index, _))| *index == position as u32 + 1);
+        complete.then(|| parts.into_iter().map(|(_, file)| file).collect())
+    }
+
     const MARKER: &'static str = "-of-";
 
     /// Locates the `<ordinal>-of-<ordinal>` run and the text surrounding it, so

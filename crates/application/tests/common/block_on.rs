@@ -15,7 +15,7 @@ pub struct BlockOn;
 impl BlockOn {
     /// Polls `future` until it resolves, parking the thread between wakeups.
     pub fn run<F: Future>(future: F) -> F::Output {
-        let mut future = Box::pin(future);
+        let future = &mut std::pin::pin!(future);
         let waker = Waker::from(Unparker::for_current_thread());
         let mut context = Context::from_waker(&waker);
 

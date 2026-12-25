@@ -2,8 +2,8 @@ use futures::future::join_all;
 use localnar_application::{errors::RegistryReadError, ports::outbound::RemoteModelRegistryPort};
 use localnar_domain::{
     ByteLength, Checksum, ContextLength, ModelFileName, ModelInfo, ModelProfile, ModelRepository,
-    ModelRepositoryId, ModelTag, ModelWeightChoice, ParameterCount, RemoteModelFile, SearchQuery,
-    Settings,
+    ModelRepositoryId, ModelTag, ModelWeightChoice, MultiPartShard, ParameterCount,
+    RemoteModelFile, SearchQuery, Settings,
 };
 use reqwest::Client;
 use serde::{Deserialize, de::DeserializeOwned};
@@ -310,14 +310,17 @@ impl<Transport: HubTransport> RemoteModelRegistryPort for HfApiRegistry<Transpor
             Err(_) => Vec::new(),
         };
 
-        offered
-            .into_iter()
-            .map(|offer| offer.with_tags(tags.clone()))
+        let selected = offered
+            .iter()
             .find(|offer| offer.file() == file)
+            .cloned()
             .ok_or_else(|| RegistryReadError::FileNotFound {
                 repository: repository.to_string(),
                 file: file.to_string(),
-            })
+            })?;
+        let selected = Self::attach_multipart_parts(repository, selected, &offered)?;
+
+        Ok(selected.with_tags(tags))
     }
 
     async fn search_models(
@@ -330,6 +333,38 @@ impl<Transport: HubTransport> RemoteModelRegistryPort for HfApiRegistry<Transpor
         let described = join_all(entries.iter().map(|entry| self.describe(entry))).await;
 
         Ok(described.into_iter().flatten().collect())
+    }
+}
+
+impl<Transport: HubTransport> HfApiRegistry<Transport> {
+    fn attach_multipart_parts(
+        repository: &ModelRepository,
+        selected: RemoteModelFile,
+        offered: &[RemoteModelFile],
+    ) -> Result<RemoteModelFile, RegistryReadError> {
+        let available = offered
+            .iter()
+            .map(|offer| offer.file().clone())
+            .collect::<Vec<ModelFileName>>();
+        let Some(actual_parts) = MultiPartShard.actual_parts(selected.file(), &available) else {
+            let Some(expected_parts) = MultiPartShard.all_parts(selected.file()) else {
+                return Ok(selected);
+            };
+            let missing = expected_parts
+                .into_iter()
+                .find(|part| !available.contains(part))
+                .unwrap_or_else(|| selected.file().clone());
+            return Err(RegistryReadError::FileNotFound {
+                repository: repository.to_string(),
+                file: missing.to_string(),
+            });
+        };
+
+        selected
+            .with_parts(actual_parts)
+            .ok_or_else(|| RegistryReadError::Malformed {
+                repository: repository.to_string(),
+            })
     }
 }
 
