@@ -22,6 +22,7 @@ pub struct RemoteModelFile {
     size: ByteLength,
     checksum: Option<Checksum>,
     tags: Vec<ModelTag>,
+    parts: Vec<ModelFileName>,
 }
 
 impl RemoteModelFile {
@@ -37,11 +38,29 @@ impl RemoteModelFile {
     ) -> Self {
         Self {
             repository,
-            file,
+            file: file.clone(),
             size,
             checksum,
             tags: Vec::new(),
+            parts: vec![file],
         }
+    }
+
+    /// Records the actual repository files that make up this model.
+    ///
+    /// A single-file model carries only its selected file. Multipart models
+    /// carry the complete ordered sibling set supplied by the registry.
+    pub fn with_parts(mut self, parts: Vec<ModelFileName>) -> Option<Self> {
+        if parts.first() != Some(&self.file) {
+            return None;
+        }
+        self.parts = parts;
+        Some(self)
+    }
+
+    /// The ordered files that make up this model download.
+    pub fn parts(&self) -> &[ModelFileName] {
+        &self.parts
     }
 
     /// Marks the file with the capability `tags` the catalog disclosed.
