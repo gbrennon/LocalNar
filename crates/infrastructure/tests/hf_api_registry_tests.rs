@@ -346,6 +346,55 @@ const INCOMPLETE_MULTIPART_REVISION_JSON: &str = r#"{
 }"#;
 
 #[tokio::test]
+async fn resolve_model_file_preserves_the_actual_multipart_siblings() {
+    let registry = HfApiRegistry::new(FakeCatalogTransport::answering(&[(
+        UNSLOTH_REVISION_PATH,
+        COMPLETE_MULTIPART_REVISION_JSON,
+    )]));
+    let file = ModelFileName::new("Qwen3-8B-Q4_K_M-1-of-2.gguf").expect("valid file name");
+
+    let remote_file = registry
+        .resolve_model_file(&unsloth_repository(), &file)
+        .await
+        .expect("resolve");
+
+    let parts = remote_file
+        .parts()
+        .iter()
+        .map(ModelFileName::as_str)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        parts,
+        vec![
+            "Qwen3-8B-Q4_K_M-1-of-2.gguf",
+            "Qwen3-8B-Q4_K_M-02-of-2.gguf",
+        ]
+    );
+}
+
+#[tokio::test]
+async fn resolve_model_file_rejects_a_missing_multipart_sibling() {
+    let registry = HfApiRegistry::new(FakeCatalogTransport::answering(&[(
+        UNSLOTH_REVISION_PATH,
+        INCOMPLETE_MULTIPART_REVISION_JSON,
+    )]));
+    let file = ModelFileName::new("Qwen3-8B-Q4_K_M-00001-of-00002.gguf").expect("valid file name");
+
+    let failure = registry
+        .resolve_model_file(&unsloth_repository(), &file)
+        .await
+        .expect_err("a missing multipart sibling must be reported");
+
+    assert_eq!(
+        failure,
+        RegistryReadError::FileNotFound {
+            repository: unsloth_repository().to_string(),
+            file: "Qwen3-8B-Q4_K_M-00002-of-00002.gguf".to_string(),
+        }
+    );
+}
+
+#[tokio::test]
 async fn resolve_model_file_attaches_capability_tags_from_repo_info() {
     let registry = HfApiRegistry::new(FakeCatalogTransport::answering(&[
         (UNSLOTH_REVISION_PATH, UNSLOTH_REVISION_JSON),
