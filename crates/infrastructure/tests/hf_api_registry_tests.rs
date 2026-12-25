@@ -318,6 +318,33 @@ async fn resolve_model_file_reads_the_size_and_digest_of_the_named_file() {
     );
 }
 
+const COMPLETE_MULTIPART_REVISION_JSON: &str = r#"{
+    "id": "unsloth/Qwen3-8B-GGUF",
+    "siblings": [
+        {
+            "rfilename": "Qwen3-8B-Q4_K_M-1-of-2.gguf",
+            "size": 5027784064,
+            "lfs": { "size": 5027784064, "sha256": "a94a8fe5ccb19ba61c4c0873d391e987982fbbd3fdf96d1b0f6a55a0f9f0f7e8" }
+        },
+        {
+            "rfilename": "Qwen3-8B-Q4_K_M-02-of-2.gguf",
+            "size": 100,
+            "lfs": { "size": 100, "sha256": "b94a8fe5ccb19ba61c4c0873d391e987982fbbd3fdf96d1b0f6a55a0f9f0f7e8" }
+        }
+    ]
+}"#;
+
+const INCOMPLETE_MULTIPART_REVISION_JSON: &str = r#"{
+    "id": "unsloth/Qwen3-8B-GGUF",
+    "siblings": [
+        {
+            "rfilename": "Qwen3-8B-Q4_K_M-00001-of-00002.gguf",
+            "size": 5027784064,
+            "lfs": { "size": 5027784064, "sha256": "a94a8fe5ccb19ba61c4c0873d391e987982fbbd3fdf96d1b0f6a55a0f9f0f7e8" }
+        }
+    ]
+}"#;
+
 #[tokio::test]
 async fn resolve_model_file_attaches_capability_tags_from_repo_info() {
     let registry = HfApiRegistry::new(FakeCatalogTransport::answering(&[
