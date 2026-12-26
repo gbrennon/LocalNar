@@ -67,6 +67,34 @@ async fn commit_artifact_places_model_and_reports_downloaded_state() {
 }
 
 #[tokio::test]
+async fn locate_reports_aggregate_size_for_multipart_artifacts() {
+    let temp_dir = TempDir::new().expect("temp dir");
+    let library = DiskModelLibrary::new(temp_dir.path());
+    let spec = sample_spec();
+
+    let staged_dir = TempDir::new().expect("staged dir");
+    let primary = staged_dir.path().join("primary.bin");
+    let companion = staged_dir.path().join("companion.bin");
+    tokio::fs::write(&primary, b"primary")
+        .await
+        .expect("write primary");
+    tokio::fs::write(&companion, b"companion")
+        .await
+        .expect("write companion");
+
+    let artifact =
+        ModelArtifact::new(&primary, ByteLength::new(16)).with_companions(vec![companion]);
+    library
+        .commit_artifact(&spec, &artifact)
+        .await
+        .expect("commit");
+
+    let installed = library.locate(&spec).await.expect("locate");
+
+    assert_eq!(installed.size(), ByteLength::new(16));
+}
+
+#[tokio::test]
 async fn verify_integrity_persists_verified_checksum_and_updates_state() {
     let temp_dir = TempDir::new().expect("temp dir");
     let library = DiskModelLibrary::new(temp_dir.path());
