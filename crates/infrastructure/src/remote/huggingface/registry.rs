@@ -88,13 +88,12 @@ impl<Transport: HubTransport> HfApiRegistry<Transport> {
             Err(_) => Vec::new(),
         };
 
-        let offered_with_tags = offered
-            .into_iter()
-            .map(|file| file.with_tags(tags.clone()))
-            .collect::<Vec<RemoteModelFile>>();
-
-        ModelWeightChoice::among(&offered_with_tags)
-            .map(|weight| ModelInfo::describing(weight, entry.to_profile()))
+        let selected = ModelWeightChoice::among(&offered)?.clone();
+        let selected = Self::attach_multipart_parts(&repository, selected, &offered).ok()?;
+        Some(ModelInfo::describing(
+            &selected.with_tags(tags),
+            entry.to_profile(),
+        ))
     }
 }
 
@@ -360,8 +359,15 @@ impl<Transport: HubTransport> HfApiRegistry<Transport> {
             });
         };
 
+        let total_size = actual_parts
+            .iter()
+            .filter_map(|part| offered.iter().find(|offer| offer.file() == part))
+            .map(|part| part.size().bytes())
+            .sum();
+
         selected
             .with_parts(actual_parts)
+            .map(|selected| selected.with_size(ByteLength::new(total_size)))
             .ok_or_else(|| RegistryReadError::Malformed {
                 repository: repository.to_string(),
             })
@@ -371,19 +377,13 @@ impl<Transport: HubTransport> HfApiRegistry<Transport> {
 impl<Transport: HubTransport> HfApiRegistry<Transport> {
     const SEARCH_RESULT_LIMIT: usize = 10;
     const GGUF_EXPANSION: &'static str = "expand%5B%5D=gguf";
-    /// Restricts the catalog to GGUF repositories, exactly as the Hugging Face
-    /// website does when the `GGUF` library facet is selected. Without it the
-    /// catalog ranks base (safetensors-only) repositories highly and the result
-    /// set no longer matches what the site shows for a GGUF search.
-    const GGUF_FILTER: &'static str = "filter=gguf";
 
     fn search_path(query: &SearchQuery) -> String {
         format!(
-            "api/models?search={}&{}&limit={}&{}",
+            "api/models?search={}&limit={}&{}",
             query.as_str(),
-            Self::GGUF_FILTER,
             Self::SEARCH_RESULT_LIMIT,
-            Self::GGUF_EXPANSION
+            Self::GGUF_EXPANSION,
         )
     }
 
