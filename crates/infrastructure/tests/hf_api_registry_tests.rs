@@ -8,14 +8,46 @@ use localnar_domain::{
 use localnar_infrastructure::{HfApiRegistry, HubTransport, ReqwestHubTransport};
 use serde::de::DeserializeOwned;
 
-const SEARCH_PATH: &str = "api/models?search=qwen3 gguf&filter=gguf&limit=10&expand%5B%5D=gguf";
-const EMPTY_SEARCH_PATH: &str = "api/models?search=&filter=gguf&limit=10&expand%5B%5D=gguf";
+const SEARCH_PATH: &str = "api/models?search=qwen3 gguf&limit=10&expand%5B%5D=gguf";
+const EMPTY_SEARCH_PATH: &str = "api/models?search=&limit=10&expand%5B%5D=gguf";
 const QWEN_REVISION_PATH: &str = "api/models/Qwen/Qwen3-8B-GGUF/revision/main?blobs=true";
 const UNSLOTH_REVISION_PATH: &str = "api/models/unsloth/Qwen3-8B-GGUF/revision/main?blobs=true";
 const QWEN_REPO_INFO_PATH: &str = "api/models/Qwen/Qwen3-8B-GGUF";
 const UNSLOTH_REPO_INFO_PATH: &str = "api/models/unsloth/Qwen3-8B-GGUF";
 const QWEN_REPO_INFO_JSON: &str = r#"{ "tags": ["text-generation", "conversational"] }"#;
 const UNSLOTH_REPO_INFO_JSON: &str = r#"{ "tags": ["tools", "roleplay"] }"#;
+const NEMO_REPO_INFO_JSON: &str = r#"{ "tags": ["image-text-to-text", "vllm"] }"#;
+const NEMO_SEARCH_PATH: &str =
+    "api/models?search=mistralai/NemoChonk-Nano-95B-A7B-Preview&limit=10&expand%5B%5D=gguf";
+const NEMO_REVISION_PATH: &str =
+    "api/models/mistralai/NemoChonk-Nano-95B-A7B-Preview/revision/main?blobs=true";
+const NEMO_REPO_INFO_PATH: &str = "api/models/mistralai/NemoChonk-Nano-95B-A7B-Preview";
+const NEMO_CATALOG_JSON: &str = r#"[
+    { "id": "mistralai/NemoChonk-Nano-95B-A7B-Preview" }
+]"#;
+const NEMO_REVISION_JSON: &str = r#"{
+    "id": "mistralai/NemoChonk-Nano-95B-A7B-Preview",
+    "siblings": [
+        {
+            "rfilename": "consolidated-00001-of-00004.safetensors",
+            "size": 19998636842,
+            "lfs": { "size": 19998636842, "sha256": "f7a6ffbcbe96242076b318ede8d13e9e38564722a32408d8518a8120ba25ba3e" }
+        },
+        {
+            "rfilename": "consolidated-00002-of-00004.safetensors",
+            "size": 19978548978,
+            "lfs": { "size": 19978548978, "sha256": "6b7d762f3d42c0814af95b8072eeb80cf6fdf84bce5a11872cc76d8d7b5f156e" }
+        },
+        {
+            "rfilename": "consolidated-00003-of-00004.safetensors",
+            "size": 19998712196
+        },
+        {
+            "rfilename": "consolidated-00004-of-00004.safetensors",
+            "size": 3314684526
+        }
+    ]
+}"#;
 
 const CATALOG_JSON: &str = r#"[
     {
@@ -515,6 +547,42 @@ async fn mmproj_projectors_are_filtered_out_before_the_domain_sees_them() {
             file: mmproj.to_string(),
         }
     );
+}
+
+#[tokio::test]
+async fn search_finds_a_safetensors_repository_without_a_gguf_filter() {
+    let registry = HfApiRegistry::new(FakeCatalogTransport::answering(&[
+        (NEMO_SEARCH_PATH, NEMO_CATALOG_JSON),
+        (NEMO_REVISION_PATH, NEMO_REVISION_JSON),
+        (NEMO_REPO_INFO_PATH, NEMO_REPO_INFO_JSON),
+    ]));
+    let query = SearchQuery::new("mistralai/NemoChonk-Nano-95B-A7B-Preview").expect("query");
+
+    let rows = registry.search_models(&query).await.expect("search");
+
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        rows[0].name().as_str(),
+        "mistralai/NemoChonk-Nano-95B-A7B-Preview"
+    );
+    assert_eq!(
+        rows[0].spec().file().as_str(),
+        "consolidated-00001-of-00004.safetensors"
+    );
+}
+
+#[tokio::test]
+async fn multipart_search_row_reports_the_total_size_of_all_actual_parts() {
+    let registry = HfApiRegistry::new(FakeCatalogTransport::answering(&[
+        (NEMO_SEARCH_PATH, NEMO_CATALOG_JSON),
+        (NEMO_REVISION_PATH, NEMO_REVISION_JSON),
+        (NEMO_REPO_INFO_PATH, NEMO_REPO_INFO_JSON),
+    ]));
+    let query = SearchQuery::new("mistralai/NemoChonk-Nano-95B-A7B-Preview").expect("query");
+
+    let rows = registry.search_models(&query).await.expect("search");
+
+    assert_eq!(rows[0].size(), ByteLength::new(63_290_582_542));
 }
 
 #[tokio::test]
