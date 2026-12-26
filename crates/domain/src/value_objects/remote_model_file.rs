@@ -58,6 +58,12 @@ impl RemoteModelFile {
         Some(self)
     }
 
+    /// Replaces the displayed size with the total size of all model parts.
+    pub fn with_size(mut self, size: ByteLength) -> Self {
+        self.size = size;
+        self
+    }
+
     /// The ordered files that make up this model download.
     pub fn parts(&self) -> &[ModelFileName] {
         &self.parts
