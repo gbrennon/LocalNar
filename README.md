@@ -20,8 +20,11 @@ here runs or ships an inference server.
 
 ## Quick start
 
+Install LocalNar from crates.io, then launch it:
+
 ```sh
-cargo run
+cargo install localnar
+localnar
 ```
 
 The TUI opens in search mode. Type a query to search the Hugging Face catalog,
