@@ -166,6 +166,32 @@ fn the_table_holds_one_row_per_described_model() {
 }
 
 #[test]
+fn unavailable_rows_are_visible_but_not_selectable() {
+    let mut widget = ModelTableWidget::new();
+
+    widget.show(vec![unavailable_qwen(), qwen()]);
+
+    assert_eq!(
+        widget.selected_model().map(|model| model.name()),
+        Some(qwen().name())
+    );
+    widget.next();
+    assert_eq!(
+        widget.selected_model().map(|model| model.name()),
+        Some(qwen().name())
+    );
+}
+
+#[test]
+fn an_all_unavailable_result_has_no_install_selection() {
+    let mut widget = ModelTableWidget::new();
+
+    widget.show(vec![unavailable_qwen()]);
+
+    assert!(widget.selected_model().is_none());
+}
+
+#[test]
 fn the_table_renders_one_row_per_described_model_under_the_headings() {
     let mut widget = ModelTableWidget::new();
     widget.show(vec![qwen(), gemma()]);
