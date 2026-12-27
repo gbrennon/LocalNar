@@ -49,6 +49,23 @@ fn gemma() -> ModelInfo {
     )
 }
 
+fn unavailable_qwen() -> ModelInfo {
+    ModelInfo::unavailable(
+        &RemoteModelFile::new(
+            ModelRepository::at_default_revision(
+                ModelRepositoryId::parse("ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF")
+                    .expect("valid id"),
+            ),
+            ModelFileName::new("Qwen4-35B-A3B-GSQ-RCO-Q4_K_S-00001-of-00002.gguf")
+                .expect("valid file"),
+            ByteLength::new(20_480_458_752),
+            None,
+        ),
+        ModelProfile::UNDISCLOSED,
+        "repository is missing shard `Qwen4-35B-A3B-GSQ-RCO-Q4_K_S-00002-of-00002.gguf`",
+    )
+}
+
 fn rendered_lines(widget: &mut ModelTableWidget) -> Vec<String> {
     let backend = TestBackend::new(TERMINAL_WIDTH, TERMINAL_HEIGHT);
     let mut terminal = Terminal::new(backend).expect("a test terminal");
@@ -111,6 +128,31 @@ fn a_rows_cells_follow_the_order_of_the_headings() {
             "40K".to_owned(),
             ModelRow::UNDISCLOSED.to_owned(),
         ]
+    );
+}
+
+#[test]
+fn unavailable_rows_show_the_missing_shard_reason() {
+    let info = ModelInfo::unavailable(
+        &RemoteModelFile::new(
+            ModelRepository::at_default_revision(
+                ModelRepositoryId::parse("ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF")
+                    .expect("valid id"),
+            ),
+            ModelFileName::new("Qwen4-35B-A3B-GSQ-RCO-Q4_K_S-00001-of-00002.gguf")
+                .expect("valid file"),
+            ByteLength::new(20_480_458_752),
+            None,
+        ),
+        ModelProfile::UNDISCLOSED,
+        "repository is missing shard `Qwen4-35B-A3B-GSQ-RCO-Q4_K_S-00002-of-00002.gguf`",
+    );
+
+    let row = ModelRow::describing(&info);
+
+    assert_eq!(
+        row.status(),
+        "unavailable: repository is missing shard `Qwen4-35B-A3B-GSQ-RCO-Q4_K_S-00002-of-00002.gguf`"
     );
 }
 
