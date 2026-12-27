@@ -46,9 +46,8 @@ impl ModelTableWidget {
     }
     /// Replaces the described models, selecting the first of them.
     pub fn show(&mut self, models: Vec<ModelInfo>) {
-        self.state
-            .select((!models.is_empty()).then_some(Self::FIRST_ROW));
         self.models = models;
+        self.state.select(self.first_selectable());
     }
 
     /// Drops every row, leaving nothing selected.
@@ -59,24 +58,12 @@ impl ModelTableWidget {
 
     /// Moves the selection one row down, wrapping past the last row.
     pub fn next(&mut self) {
-        self.select_by(|selected, last| {
-            if selected >= last {
-                Self::FIRST_ROW
-            } else {
-                selected + 1
-            }
-        });
+        self.select_relative(true);
     }
 
     /// Moves the selection one row up, wrapping past the first row.
     pub fn previous(&mut self) {
-        self.select_by(|selected, last| {
-            if selected == Self::FIRST_ROW {
-                last
-            } else {
-                selected - 1
-            }
-        });
+        self.select_relative(false);
     }
 
     /// The model the selected row stands for.
@@ -84,6 +71,7 @@ impl ModelTableWidget {
         self.state
             .selected()
             .and_then(|selected| self.models.get(selected))
+            .filter(|model| model.availability().is_available())
     }
 
     /// The number of rows the table holds.
@@ -133,23 +121,36 @@ impl ModelTableWidget {
         frame.render_stateful_widget(table, area, &mut self.state);
     }
 
-    fn select_by(&mut self, next_row: impl Fn(usize, usize) -> usize) {
-        let Some(last_row) = self.models.len().checked_sub(1) else {
+    fn first_selectable(&self) -> Option<usize> {
+        self.models
+            .iter()
+            .position(|model| model.availability().is_available())
+    }
+
+    fn select_relative(&mut self, forward: bool) {
+        let Some(current) = self.state.selected() else {
+            self.state.select(self.first_selectable());
             return;
         };
-
-        let selected = match self.state.selected() {
-            Some(selected) => next_row(selected.min(last_row), last_row),
-            None => Self::FIRST_ROW,
-        };
-
-        self.state.select(Some(selected));
+        let len = self.models.len();
+        if len == 0 {
+            return;
+        }
+        for step in 1..=len {
+            let candidate = if forward {
+                (current + step) % len
+            } else {
+                (current + len - (step % len)) % len
+            };
+            if self.models[candidate].availability().is_available() {
+                self.state.select(Some(candidate));
+                return;
+            }
+        }
     }
 }
 
 impl ModelTableWidget {
-    const FIRST_ROW: usize = 0;
-
     const COLUMN_WIDTHS: [Constraint; 6] = [
         Constraint::Min(Self::NAME_MIN_WIDTH),
         Constraint::Length(Self::QUANTIZATION_WIDTH),

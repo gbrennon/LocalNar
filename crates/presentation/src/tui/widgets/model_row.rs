@@ -8,6 +8,7 @@ pub struct ModelRow {
     parameters: String,
     context_length: String,
     tags: String,
+    status: String,
 }
 
 impl ModelRow {
@@ -29,10 +30,19 @@ impl ModelRow {
             .map(|tag| tag.as_str())
             .collect::<Vec<&str>>()
             .join(", ");
-        let tags_display = if tags_string.is_empty() {
-            Self::UNDISCLOSED.to_string()
+        let status = info
+            .availability()
+            .reason()
+            .map(|reason| format!("unavailable: {reason}"))
+            .unwrap_or_else(|| "ready".to_owned());
+        let tags_display = if info.availability().is_available() {
+            if tags_string.is_empty() {
+                Self::UNDISCLOSED.to_string()
+            } else {
+                tags_string
+            }
         } else {
-            tags_string
+            status.clone()
         };
         Self {
             name: info.name().to_string(),
@@ -44,6 +54,7 @@ impl ModelRow {
             parameters: Self::disclosed(info.profile().parameters()),
             context_length: Self::disclosed(info.profile().context_length()),
             tags: tags_display,
+            status,
         }
     }
 
@@ -69,6 +80,10 @@ impl ModelRow {
 
     pub fn tags(&self) -> &str {
         &self.tags
+    }
+
+    pub fn status(&self) -> &str {
+        &self.status
     }
 
     pub fn into_cells(self) -> [String; 6] {

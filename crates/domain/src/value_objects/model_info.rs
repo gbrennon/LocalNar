@@ -1,5 +1,6 @@
 use crate::value_objects::{
-    ByteLength, ModelProfile, ModelRepositoryId, ModelSpec, ModelTag, Quantization, RemoteModelFile,
+    ByteLength, ModelAvailability, ModelProfile, ModelRepositoryId, ModelSpec, ModelTag,
+    Quantization, RemoteModelFile,
 };
 
 /// One catalog entry described as a single candidate an operator can act on.
@@ -20,6 +21,7 @@ pub struct ModelInfo {
     size: ByteLength,
     quantization: Option<Quantization>,
     profile: ModelProfile,
+    availability: ModelAvailability,
 }
 
 impl ModelInfo {
@@ -30,6 +32,23 @@ impl ModelInfo {
             size: weight.size(),
             quantization: Quantization::for_file(weight.file()),
             profile,
+            availability: ModelAvailability::Available,
+        }
+    }
+
+    pub fn unavailable(
+        weight: &RemoteModelFile,
+        profile: ModelProfile,
+        reason: impl Into<String>,
+    ) -> Self {
+        Self {
+            spec: weight.to_spec(),
+            size: weight.size(),
+            quantization: Quantization::for_file(weight.file()),
+            profile,
+            availability: ModelAvailability::Unavailable {
+                reason: reason.into(),
+            },
         }
     }
 
@@ -62,6 +81,10 @@ impl ModelInfo {
     pub fn profile(&self) -> &ModelProfile {
         &self.profile
     }
+
+    pub fn availability(&self) -> &ModelAvailability {
+        &self.availability
+    }
 }
 
 #[cfg(test)]
@@ -89,6 +112,16 @@ mod model_info_tests {
         );
 
         assert_eq!(info.name().as_str(), "unsloth/Qwen3-8B-GGUF");
+    }
+
+    #[test]
+    fn a_description_is_available_for_installation() {
+        let info = ModelInfo::describing(
+            &weight("Qwen3-8B-Q4_K_M.gguf", 5_027_784_064),
+            ModelProfile::UNDISCLOSED,
+        );
+
+        assert!(info.availability().is_available());
     }
 
     #[test]
