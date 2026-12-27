@@ -3,9 +3,9 @@
 From the repository root:
 
 ```sh
-./scripts/verify.sh         # the gate: fmt --check, build, test, clippy -D warnings
+./scripts/verify.sh          # the gate: fmt --check, build, test, clippy -D warnings
 cargo test --workspace       # every suite
-cargo run                    # start the TUI
+cargo run                    # run the TUI from the checkout
 ```
 
 `scripts/verify.sh` must exit 0 before a change lands. It runs `cargo clippy`
