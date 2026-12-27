@@ -49,6 +49,33 @@ const NEMO_REVISION_JSON: &str = r#"{
     ]
 }"#;
 
+const INCOMPLETE_SEARCH_PATH: &str =
+    "api/models?search=ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF&limit=10&expand%5B%5D=gguf";
+const INCOMPLETE_REVISION_PATH: &str =
+    "api/models/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/revision/main?blobs=true";
+const INCOMPLETE_REPO_INFO_PATH: &str = "api/models/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF";
+const INCOMPLETE_CATALOG_JSON: &str = r#"[{ "id": "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF" }]"#;
+const INCOMPLETE_REVISION_JSON: &str = r#"{
+    "id": "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF",
+    "siblings": [{
+        "rfilename": "Qwen4-35B-A3B-GSQ-RCO-Q4_K_S-00001-of-00002.gguf",
+        "size": 20480458752
+    }]
+}"#;
+const INCOMPLETE_WITH_ALTERNATE_REVISION_JSON: &str = r#"{
+    "id": "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF",
+    "siblings": [
+        {
+            "rfilename": "Qwen4-35B-A3B-GSQ-RCO-Q4_K_S-00001-of-00002.gguf",
+            "size": 20480458752
+        },
+        {
+            "rfilename": "Qwen4-35B-A3B-GSQ-RCO-Q4_K_M.gguf",
+            "size": 5027784064
+        }
+    ]
+}"#;
+
 const CATALOG_JSON: &str = r#"[
     {
         "id": "Qwen/Qwen3-8B-GGUF",
@@ -168,6 +195,55 @@ fn readable_catalog() -> FakeCatalogTransport {
         (QWEN_REVISION_PATH, QWEN_REVISION_JSON),
         (UNSLOTH_REVISION_PATH, UNSLOTH_REVISION_JSON),
     ])
+}
+
+#[tokio::test]
+async fn search_preserves_an_incomplete_multipart_model_as_unavailable() {
+    let transport = FakeCatalogTransport::answering(&[
+        (INCOMPLETE_SEARCH_PATH, INCOMPLETE_CATALOG_JSON),
+        (INCOMPLETE_REVISION_PATH, INCOMPLETE_REVISION_JSON),
+        (INCOMPLETE_REPO_INFO_PATH, r#"{ "tags": [] }"#),
+    ]);
+    let registry = HfApiRegistry::new(transport);
+
+    let rows = registry
+        .search_models(
+            &SearchQuery::new("ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF").expect("valid query"),
+        )
+        .await
+        .expect("search");
+
+    assert_eq!(rows.len(), 1);
+    assert!(!rows[0].availability().is_available());
+    assert_eq!(
+        rows[0].availability().reason(),
+        Some("repository is missing shard `Qwen4-35B-A3B-GSQ-RCO-Q4_K_S-00002-of-00002.gguf`")
+    );
+}
+
+#[tokio::test]
+async fn search_uses_a_complete_alternate_weight_when_the_preferred_split_is_incomplete() {
+    let transport = FakeCatalogTransport::answering(&[
+        (INCOMPLETE_SEARCH_PATH, INCOMPLETE_CATALOG_JSON),
+        (
+            INCOMPLETE_REVISION_PATH,
+            INCOMPLETE_WITH_ALTERNATE_REVISION_JSON,
+        ),
+        (INCOMPLETE_REPO_INFO_PATH, r#"{ "tags": [] }"#),
+    ]);
+    let registry = HfApiRegistry::new(transport);
+
+    let rows = registry
+        .search_models(
+            &SearchQuery::new("ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF").expect("valid query"),
+        )
+        .await
+        .expect("search");
+
+    assert_eq!(
+        rows[0].spec().file().as_str(),
+        "Qwen4-35B-A3B-GSQ-RCO-Q4_K_M.gguf"
+    );
 }
 
 #[tokio::test]

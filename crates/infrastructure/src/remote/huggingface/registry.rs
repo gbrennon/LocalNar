@@ -89,11 +89,34 @@ impl<Transport: HubTransport> HfApiRegistry<Transport> {
         };
 
         let selected = ModelWeightChoice::among(&offered)?.clone();
-        let selected = Self::attach_multipart_parts(&repository, selected, &offered).ok()?;
-        Some(ModelInfo::describing(
-            &selected.with_tags(tags),
-            entry.to_profile(),
-        ))
+        match Self::attach_multipart_parts(&repository, selected.clone(), &offered) {
+            Ok(selected) => Some(ModelInfo::describing(
+                &selected.with_tags(tags),
+                entry.to_profile(),
+            )),
+            Err(RegistryReadError::FileNotFound { file, .. }) => {
+                let complete = offered
+                    .iter()
+                    .filter_map(|candidate| {
+                        Self::attach_multipart_parts(&repository, candidate.clone(), &offered).ok()
+                    })
+                    .collect::<Vec<_>>();
+
+                if let Some(selected) = ModelWeightChoice::among(&complete) {
+                    return Some(ModelInfo::describing(
+                        &selected.clone().with_tags(tags),
+                        entry.to_profile(),
+                    ));
+                }
+
+                Some(ModelInfo::unavailable(
+                    &selected.with_tags(tags),
+                    entry.to_profile(),
+                    format!("repository is missing shard `{file}`"),
+                ))
+            }
+            Err(_) => None,
+        }
     }
 }
 

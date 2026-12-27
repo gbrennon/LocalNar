@@ -165,6 +165,11 @@ impl HubDownloadTransport for HfHubTokioTransport {
             .download_parts(remote, download_part_names(remote), progress)
             .await?;
         let total_size = downloaded.iter().map(|(_, size)| size.bytes()).sum();
+        validate_total_size(
+            remote.size(),
+            ByteLength::new(total_size),
+            remote.file().as_str(),
+        )?;
         let (primary, _) = downloaded.remove(0);
         let companions = downloaded.into_iter().map(|(path, _)| path).collect();
 
@@ -179,8 +184,8 @@ impl HfHubTokioTransport {
         parts: &[ModelFileName],
         progress: &dyn DownloadProgressPort,
     ) -> Result<Vec<(PathBuf, ByteLength)>, ModelDownloadError> {
-        stream::iter(parts.iter().enumerate())
-            .then(|(index, part)| self.download_part(remote, part, index == 0, progress))
+        stream::iter(parts.iter())
+            .then(|part| self.download_part(remote, part, progress))
             .try_collect()
             .await
     }
@@ -189,7 +194,6 @@ impl HfHubTokioTransport {
         &self,
         remote: &RemoteModelFile,
         part: &ModelFileName,
-        primary: bool,
         progress: &dyn DownloadProgressPort,
     ) -> Result<(PathBuf, ByteLength), ModelDownloadError> {
         let api_repo = build_api_repo(
@@ -200,7 +204,6 @@ impl HfHubTokioTransport {
         )?;
         let path = run_download(api_repo, part.as_str(), progress).await?;
         let size = downloaded_size(&path, part.as_str()).await?;
-        validate_primary_size(primary, remote.size(), size, part.as_str())?;
         Ok((path, size))
     }
 
@@ -247,20 +250,20 @@ async fn run_download(
         .map_err(|err| map_api_error(&err, file_name.as_str()))
 }
 
-fn validate_primary_size(
-    primary: bool,
+fn validate_total_size(
     expected: ByteLength,
     received: ByteLength,
     file_name: &str,
 ) -> Result<(), ModelDownloadError> {
-    match (primary, expected != ByteLength::ZERO, received != expected) {
-        (true, true, true) => Err(ModelDownloadError::SizeMismatch {
+    if expected != ByteLength::ZERO && received != expected {
+        return Err(ModelDownloadError::SizeMismatch {
             file: file_name.to_string(),
             expected,
             received,
-        }),
-        _ => Ok(()),
+        });
     }
+
+    Ok(())
 }
 
 async fn downloaded_size(path: &Path, file_name: &str) -> Result<ByteLength, ModelDownloadError> {
@@ -396,5 +399,40 @@ mod tests {
             .expect("parts must begin with the selected file");
 
         assert_eq!(download_part_names(&remote), &[first, second]);
+    }
+
+    #[test]
+    fn multipart_size_is_validated_after_summing_parts() {
+        let expected_total = ByteLength::new(30);
+        let first_part = ByteLength::new(10);
+        let second_part = ByteLength::new(20);
+
+        assert!(
+            validate_total_size(
+                expected_total,
+                ByteLength::new(first_part.bytes() + second_part.bytes()),
+                "model-1-of-2.gguf",
+            )
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn total_size_mismatch_is_rejected() {
+        let result = validate_total_size(
+            ByteLength::new(30),
+            ByteLength::new(29),
+            "model-1-of-2.gguf",
+        );
+
+        assert!(matches!(
+            result,
+            Err(ModelDownloadError::SizeMismatch { .. })
+        ));
+    }
+
+    #[test]
+    fn unknown_total_size_skips_validation() {
+        assert!(validate_total_size(ByteLength::ZERO, ByteLength::new(29), "model.gguf",).is_ok());
     }
 }

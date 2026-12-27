@@ -86,6 +86,7 @@ impl DiskModelLibrary {
 
     /// The suffix that turns a replica's path into the path of its tags note.
     pub(super) const TAGS_SIDECAR_SUFFIX: &'static str = ".tags";
+    pub(super) const SIZE_SIDECAR_SUFFIX: &'static str = ".size";
 
     /// Builds the path of the note recording the proven digest of `replica`.
     pub(super) fn sidecar_of(replica: &Path) -> PathBuf {
@@ -106,6 +107,12 @@ impl DiskModelLibrary {
         Self::tags_sidecar_of(&self.model_file_path(model))
     }
 
+    pub(super) fn size_file_path(&self, model: &ModelSpec) -> PathBuf {
+        let mut sidecar = self.model_file_path(model).as_os_str().to_owned();
+        sidecar.push(Self::SIZE_SIDECAR_SUFFIX);
+        PathBuf::from(sidecar)
+    }
+
     /// Names the replica a digest or tag note belongs to, or nothing when `path` is no
     /// such note.
     pub(super) fn companion_of(path: &Path) -> Option<PathBuf> {
@@ -114,6 +121,9 @@ impl DiskModelLibrary {
             return Some(PathBuf::from(stripped));
         }
         if let Some(stripped) = path_str.strip_suffix(Self::TAGS_SIDECAR_SUFFIX) {
+            return Some(PathBuf::from(stripped));
+        }
+        if let Some(stripped) = path_str.strip_suffix(Self::SIZE_SIDECAR_SUFFIX) {
             return Some(PathBuf::from(stripped));
         }
         None
@@ -137,6 +147,11 @@ impl DiskModelLibrary {
             .filter(|line| !line.is_empty())
             .filter_map(|tag| ModelTag::new(tag).ok())
             .collect()
+    }
+
+    async fn recorded_size(size_path: &Path) -> Option<ByteLength> {
+        let recorded = tokio::fs::read_to_string(size_path).await.ok()?;
+        recorded.trim().parse().ok().map(ByteLength::new)
     }
 
     /// Frees `path` of whatever entry occupies it, so the library alone decides
@@ -414,6 +429,14 @@ impl ModelLibraryPort for DiskModelLibrary {
         Self::confirm_committed(&destination, model).await?;
         Self::place_companions(artifact, &destination, model).await?;
 
+        let size_path = self.size_file_path(model);
+        tokio::fs::write(&size_path, artifact.size().bytes().to_string())
+            .await
+            .map_err(|err| LibraryError::Unwritable {
+                model: model.to_string(),
+                cause: err.to_string(),
+            })?;
+
         Ok(ModelState::Downloaded)
     }
 
@@ -443,7 +466,9 @@ impl ModelLibraryPort for DiskModelLibrary {
                     cause: err.to_string(),
                 })?;
 
-        let size = ByteLength::new(metadata.len());
+        let size = Self::recorded_size(&self.size_file_path(model))
+            .await
+            .unwrap_or_else(|| ByteLength::new(metadata.len()));
         let digest = Self::recorded_digest(&self.checksum_file_path(model)).await;
 
         let spec = if model.tags().is_empty() {
